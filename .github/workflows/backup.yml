@@ -27,10 +27,10 @@ jobs:
     env:
       SMTP_SERVER: ${{ secrets.SMTP_SERVER }}     # job-level so the e-mail step can test whether it is configured
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Checkout the PRIVATE backup repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ${{ secrets.BACKUP_REPO }}      # e.g. my-user/expense-backups  (must be PRIVATE)
           token: ${{ secrets.BACKUP_REPO_TOKEN }}      # fine-grained PAT: Contents read+write on that repo only
