@@ -23,10 +23,10 @@
     "check:all": "npm run check && npm run e2e"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.6.0",
-    "@playwright/test": "^1.63.0",
-    "@types/node": "^26.6.11",
-    "tsx": "^4.23.15",
+    "@electric-sql/pglite": "^0.6.4",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
     "typescript": "^5.6.0",
     "vitest": "^2.1.0"
   }
