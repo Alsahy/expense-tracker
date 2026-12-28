@@ -60,7 +60,7 @@ jobs:
       # ---- alert: e-mail when ANY step above failed (GitHub also e-mails the repo owner about failed scheduled runs by default)
       - name: Send failure e-mail
         if: failure() && env.SMTP_SERVER != ''
-        uses: dawidd6/action-send-mail@v3
+        uses: dawidd6/action-send-mail@v25
         with:
           server_address: ${{ secrets.SMTP_SERVER }}
           server_port: ${{ secrets.SMTP_PORT }}
