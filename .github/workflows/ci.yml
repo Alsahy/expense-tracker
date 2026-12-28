@@ -1,0 +1,88 @@
+name: CI
+# Every push and every pull request. Jobs run in parallel; any red job blocks the merge.
+on:
+  push:
+    branches-ignore: [main, develop]     # main/develop run these same jobs through deploy.yml (workflow_call), once, as the deploy gate
+  pull_request:
+  workflow_call:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit-db-security:
+    name: Unit + integration + RLS + perf + SQL + secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test                 # Vitest: money, balances, FX, validation, repositories + RLS matrix + 10k perf on the real migrations (PGlite), XSS/CSV, sync, backup/restore
+      - run: npm run test:db          # SQL test suites (455+ checks)
+      - run: npm run check:secrets
+
+  build-bundle:
+    name: Production build + bundle security
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build
+        env:
+          VITE_SUPABASE_URL: https://example-project.supabase.co
+          VITE_SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoiYW5vbiJ9.public-anon-placeholder
+      - run: npx vitest run scripts/bundle.test.ts apps/web/src/security.test.tsx   # needs the build: no secrets / source maps in dist, CSP + no inline script in index.html
+      - run: npm run check:secrets
+
+  e2e:
+    name: E2E (Playwright, phone + laptop)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e:build
+      - run: npx playwright test
+        env: { CI: 'true' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playwright-report
+          path: |
+            playwright-report
+            test-results
+          retention-days: 7
+
+  supabase-live:
+    name: Integration against a real local Supabase (supabase start)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - uses: supabase/setup-cli@v1
+        with: { version: latest }
+      - name: Start local Supabase (applies supabase/migrations)
+        run: |
+          [ -f supabase/config.jsonc ] || [ -f supabase/config.toml ] || supabase init --force
+          supabase start -x realtime,storage-api,imgproxy,edge-runtime,logflare,vector,studio,mailpit
+      - name: Run the live repository + RLS tests
+        run: |
+          eval "$(supabase status -o env | sed 's/^/export /')"
+          export SUPABASE_LOCAL_URL="$API_URL" SUPABASE_LOCAL_ANON_KEY="$ANON_KEY"
+          npm run test:live
+      - if: always()
+        run: supabase stop --no-backup

@@ -1,0 +1,53 @@
+name: Maintenance
+# Weekly keep-alive (a free Supabase project is PAUSED after 7 days without activity) + a monthly health report.
+on:
+  schedule:
+    - cron: '0 6 * * 1'        # every Monday 06:00 UTC: keep-alive + health (fails loudly if backups are stale or the DB is nearly full)
+    - cron: '0 7 1 * *'        # 1st of the month 07:00 UTC: also open the monthly maintenance issue
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: maintenance
+  cancel-in-progress: false
+
+jobs:
+  health:
+    name: Health + keep-alive
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Health (DB size, backup freshness)
+        env:
+          SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: node scripts/ops/health.mjs | tee health.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: health, path: health.txt, if-no-files-found: ignore }
+
+  monthly-issue:
+    name: Monthly maintenance issue
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '0 7 1 * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Dependency report
+        run: |
+          { echo '### npm audit (production dependencies, high+)'; echo '```'; npm audit --omit=dev --audit-level=high 2>&1 | tail -30 || true; echo '```';
+            echo '### npm outdated'; echo '```'; npm outdated 2>&1 | head -40 || true; echo '```'; } > deps.md
+      - name: Open the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          month=$(date -u +%Y-%m)
+          { cat docs/MAINTENANCE_ISSUE_TEMPLATE.md; echo; cat deps.md; } > body.md
+          gh issue create --title "صيانة شهرية $month" --body-file body.md --label maintenance 2>/dev/null || gh issue create --title "صيانة شهرية $month" --body-file body.md
