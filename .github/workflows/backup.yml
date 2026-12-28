@@ -36,7 +36,7 @@ jobs:
           token: ${{ secrets.BACKUP_REPO_TOKEN }}      # fine-grained PAT: Contents read+write on that repo only
           path: backup-repo
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 20
           cache: npm
