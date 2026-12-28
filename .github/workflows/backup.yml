@@ -1,0 +1,76 @@
+name: backup
+
+# Daily backup (02:00 Cairo ≈ 00:00 UTC) + hourly watcher that serves "Backup الآن" requests from the app + manual run from the Actions tab.
+on:
+  schedule:
+    - cron: '0 0 * * *'      # daily
+    - cron: '17 * * * *'     # hourly: only does something if a user pressed "Backup الآن"
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: 'daily or manual'
+        default: 'manual'
+        type: choice
+        options: [manual, daily]
+
+permissions:
+  contents: read             # this repo is only read; the backups go to the OTHER (private) repo through BACKUP_REPO_TOKEN
+
+concurrency:
+  group: backup              # never two backups at once
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SMTP_SERVER: ${{ secrets.SMTP_SERVER }}     # job-level so the e-mail step can test whether it is configured
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout the PRIVATE backup repository
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ secrets.BACKUP_REPO }}      # e.g. my-user/expense-backups  (must be PRIVATE)
+          token: ${{ secrets.BACKUP_REPO_TOKEN }}      # fine-grained PAT: Contents read+write on that repo only
+          path: backup-repo
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - run: npm ci
+
+      - name: Run backup
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          GOOGLE_DRIVE_FOLDER_ID: ${{ secrets.GOOGLE_DRIVE_FOLDER_ID }}
+          BACKUP_REPO_DIR: backup-repo
+          # hourly run => watcher mode (kind=manual, only if requested). daily cron => full daily. manual dispatch => chosen kind.
+          BACKUP_KIND: ${{ github.event_name == 'workflow_dispatch' && inputs.kind || (github.event.schedule == '17 * * * *' && 'manual' || 'daily') }}
+          ONLY_IF_REQUESTED: ${{ github.event.schedule == '17 * * * *' && '1' || '0' }}
+        run: npm run backup:run
+
+      # ---- alert: e-mail when ANY step above failed (GitHub also e-mails the repo owner about failed scheduled runs by default)
+      - name: Send failure e-mail
+        if: failure() && env.SMTP_SERVER != ''
+        uses: dawidd6/action-send-mail@v3
+        with:
+          server_address: ${{ secrets.SMTP_SERVER }}
+          server_port: ${{ secrets.SMTP_PORT }}
+          secure: true
+          username: ${{ secrets.SMTP_USERNAME }}
+          password: ${{ secrets.SMTP_PASSWORD }}
+          from: Expense Backup <${{ secrets.SMTP_USERNAME }}>
+          to: ${{ secrets.ALERT_EMAIL }}
+          subject: '⚠️ فشل Backup المصاريف (${{ github.run_id }})'
+          body: |
+            فشل الـ Backup.
+            التفاصيل: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+            متنساش: لو فشل أكتر من يوم، بياناتك أحدث من آخر نسخة سليمة.

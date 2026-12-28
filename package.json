@@ -1,0 +1,33 @@
+{
+  "name": "expense-tracker",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "test:db": "node supabase/tests/run_tests.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "check:secrets": "node scripts/check-no-secrets.mjs",
+    "check": "npm run typecheck && npm run test && npm run test:db && npm run check:secrets",
+    "dev": "npm run dev -w @expense/web",
+    "build": "npm run build -w @expense/web",
+    "backup:run": "tsx scripts/backup/run.ts",
+    "backup:cli": "tsx scripts/backup/cli.ts",
+    "test:live": "vitest run apps/web/src/api/live.integration.test.ts",
+    "e2e:build": "node scripts/e2e/build.mjs",
+    "e2e": "npm run e2e:build && playwright test",
+    "e2e:server": "tsx scripts/e2e/server.ts",
+    "check:all": "npm run check && npm run e2e"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.0",
+    "@playwright/test": "^1.63.0",
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  }
+}
